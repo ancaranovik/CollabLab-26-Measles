@@ -23,7 +23,7 @@
     const item = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
-    button.style.setProperty('--section-color', ['#80c5ff', '#f1e500', '#f26ba0', '#be7bff', '#f49e4d', '#b3ed49'][index]);
+    button.style.setProperty('--section-color', ['var(--brand-b)', 'var(--brand-r)', 'var(--brand-a)', 'var(--brand-s)', 'var(--brand-u)', 'var(--brand-e)'][index]);
     button.innerHTML = `<span class="progress-mark" aria-hidden="true"></span><span class="progress-label">${section.label}</span>`;
     button.setAttribute('aria-label', section.label);
     button.addEventListener('click', () => {

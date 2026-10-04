@@ -120,6 +120,27 @@
   // Representative visual marks only; density is independent of study counts.
   const FIGURE_COUNT = 480;
   const GROUP_SIZE = FIGURE_COUNT / 2;
+  const CHILD_ASSETS = Object.freeze([
+    "1.svg", "1.2.svg", "2.svg", "2.2.svg", "3.svg", "3.2.svg",
+    "5.svg", "5.2.svg", "6.svg", "6.2.svg", "7.svg", "7.2.svg"
+  ]);
+
+  // Nontransparent bounds measured from the supplied 640 ? 960 SVG canvases.
+  // Desktop alignment uses visible artwork, not each file's transparent margins.
+  const CHILD_BOUNDS = Object.freeze({
+    "1.svg": { x: 207, y: 460, width: 227, height: 427 },
+    "1.2.svg": { x: 207, y: 460, width: 227, height: 427 },
+    "2.svg": { x: 183, y: 455, width: 274, height: 469 },
+    "2.2.svg": { x: 183, y: 524, width: 274, height: 400 },
+    "3.svg": { x: 113, y: 465, width: 413, height: 431 },
+    "3.2.svg": { x: 113, y: 483, width: 413, height: 413 },
+    "5.svg": { x: 141, y: 267, width: 360, height: 621 },
+    "5.2.svg": { x: 141, y: 255, width: 360, height: 633 },
+    "6.svg": { x: 93, y: 197, width: 452, height: 708 },
+    "6.2.svg": { x: 108, y: 197, width: 424, height: 708 },
+    "7.svg": { x: 82, y: 74, width: 478, height: 814 },
+    "7.2.svg": { x: 82, y: 85, width: 478, height: 803 }
+  });
 
   const root = document.querySelector("#measles-story");
   const analysis = root.querySelector("#analysis");
@@ -179,7 +200,9 @@
       artwork.className = "person-art";
       person.dataset.index = String(index);
       person.dataset.group = index < GROUP_SIZE ? "vaccinated" : "unvaccinated";
-      image.src = "assets/people/child-muted.svg";
+      // Assign once per visual person; scroll and layout refreshes reuse this image.
+      person.dataset.childAsset = CHILD_ASSETS[Math.floor(Math.random() * CHILD_ASSETS.length)];
+      image.src = `assets/people/${person.dataset.childAsset}`;
       image.alt = "";
       image.decoding = "async";
       artwork.append(image);
@@ -192,7 +215,12 @@
     }
   }
 
-  function gridPoints(rect, count, columns, personWidth, personHeight) {
+  function crowdOffset(index, salt) {
+    const hash = Math.imul(index + 1, salt) >>> 0;
+    return (hash % 1009) / 504 - 1;
+  }
+
+  function gridPoints(rect, count, columns, personWidth, personHeight, desktopSpacing = null, indexOffset = 0) {
     const rows = Math.ceil(count / columns);
     const paddingX = Math.max(4, rect.width * 0.015);
     const paddingY = Math.max(5, rect.height * 0.055);
@@ -206,10 +234,19 @@
       const column = index % columns;
       const row = Math.floor(index / columns);
       const offset = row % 2 ? cellWidth * 0.08 : -cellWidth * 0.04;
-      points.push({
+      const point = {
         x: rect.x + paddingX + column * cellWidth + (cellWidth - personWidth) / 2 + offset,
         y: rect.y + paddingY + row * cellHeight + (cellHeight - personHeight) / 2
-      });
+      };
+      if (desktopSpacing) {
+        const { gap, jitterX, jitterY } = desktopSpacing;
+        const personIndex = index + indexOffset;
+        point.x += crowdOffset(personIndex, 73856093) * jitterX;
+        point.y = rect.y + paddingY + (row + 1) * cellHeight
+          - gap / 2 - jitterY - personHeight
+          + crowdOffset(personIndex, 19349663) * jitterY;
+      }
+      points.push(point);
     }
 
     return points;
@@ -239,15 +276,43 @@
           { x: width * 0.025, y: height * 0.34, width: width * 0.455, height: height * 0.4 },
           { x: width * 0.52, y: height * 0.34, width: width * 0.455, height: height * 0.4 }
         ];
+    // Fit artwork against the tightest cell so state changes never resize a child.
+    const cellSizes = [
+      [neutralRect, FIGURE_COUNT, mobile ? 24 : 40],
+      [questionRect, FIGURE_COUNT, mobile ? 24 : 40],
+      ...groupRects.map(rect => [rect, GROUP_SIZE, mobile ? 24 : 20])
+    ].map(([rect, count, columns]) => ({
+      width: (rect.width - 2 * Math.max(4, rect.width * 0.015)) / columns,
+      height: (rect.height - 2 * Math.max(5, rect.height * 0.055)) / Math.ceil(count / columns)
+    }));
+    const cellWidth = Math.min(...cellSizes.map(cell => cell.width));
+    const cellHeight = Math.min(...cellSizes.map(cell => cell.height));
+    const artworkScale = mobile
+      ? Math.min(cellWidth * 0.82 / personWidth, cellHeight * 0.9 / personHeight)
+      : Math.min(1.85, cellWidth * 0.86 / personWidth);
+
+    // Reserve a gap plus both neighbors' offset budgets before fitting artwork.
+    const desktopSpacing = mobile ? null : {
+      gap: Math.max(2, cellWidth * 0.08),
+      jitterX: cellWidth * 0.04,
+      jitterY: cellHeight * 0.025,
+      maxWidth: 0,
+      maxHeight: 0
+    };
+    if (desktopSpacing) {
+      desktopSpacing.maxWidth = cellWidth - desktopSpacing.gap - 2 * desktopSpacing.jitterX;
+      desktopSpacing.maxHeight = cellHeight - desktopSpacing.gap - 2 * desktopSpacing.jitterY;
+    }
+
     const labelTops = mobile
       ? [height * 0.245, height * 0.555]
       : [height * 0.245, height * 0.245];
 
-    const neutral = gridPoints(neutralRect, FIGURE_COUNT, mobile ? 24 : 40, personWidth, personHeight);
-    const question = gridPoints(questionRect, FIGURE_COUNT, mobile ? 24 : 40, personWidth, personHeight);
+    const neutral = gridPoints(neutralRect, FIGURE_COUNT, mobile ? 24 : 40, personWidth, personHeight, desktopSpacing);
+    const question = gridPoints(questionRect, FIGURE_COUNT, mobile ? 24 : 40, personWidth, personHeight, desktopSpacing);
     const groupColumns = mobile ? 24 : 20;
-    const vaccinated = gridPoints(groupRects[0], GROUP_SIZE, groupColumns, personWidth, personHeight);
-    const unvaccinated = gridPoints(groupRects[1], GROUP_SIZE, groupColumns, personWidth, personHeight);
+    const vaccinated = gridPoints(groupRects[0], GROUP_SIZE, groupColumns, personWidth, personHeight, desktopSpacing);
+    const unvaccinated = gridPoints(groupRects[1], GROUP_SIZE, groupColumns, personWidth, personHeight, desktopSpacing, GROUP_SIZE);
 
     return {
       width,
@@ -255,6 +320,8 @@
       mobile,
       personWidth,
       personHeight,
+      artworkScale,
+      desktopSpacing,
       points: {
         neutral,
         question,
@@ -267,12 +334,27 @@
 
   function setStaticLayout() {
     layout = calculateLayout();
+    population.style.setProperty("--child-scale", layout.artworkScale);
     normalization.style.top = `${Math.max(layout.height * 0.06, layout.labelTops[0] - normalization.offsetHeight - clamp(layout.height * 0.06, 24, 50))}px`;
     markerWidths = markers.map(marker => marker.offsetWidth);
     targetCache = new Map();
     people.forEach((person) => {
       person.style.width = `${layout.personWidth}px`;
       person.style.height = `${layout.personHeight}px`;
+      if (layout.mobile) {
+        person.style.removeProperty("--child-transform");
+        person.style.removeProperty("--child-origin");
+      } else {
+        const bounds = CHILD_BOUNDS[person.dataset.childAsset];
+        const unit = layout.personWidth / 640;
+        const scale = Math.min(layout.artworkScale,
+          layout.desktopSpacing.maxWidth / (bounds.width * unit),
+          layout.desktopSpacing.maxHeight / (bounds.height * unit));
+        const x = layout.personWidth / 2 - (bounds.x + bounds.width / 2) * unit * scale;
+        const y = layout.personHeight - (bounds.y + bounds.height) * unit * scale;
+        person.style.setProperty("--child-origin", "0 0");
+        person.style.setProperty("--child-transform", `translate(${x}px, ${y}px) scale(${scale})`);
+      }
     });
 
     fields.forEach((field, index) => {
