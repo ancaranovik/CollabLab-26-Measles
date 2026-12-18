@@ -154,16 +154,13 @@
   const labels = [...root.querySelectorAll(".group-label")];
   const masks = [...root.querySelectorAll(".source-mask")];
   const boundaries = [...root.querySelectorAll(".source-boundary")];
-  const markers = [...root.querySelectorAll(".source-marker")];
   const values = [...root.querySelectorAll(".group-value")];
-  const normalization = root.querySelector("#normalization");
   const legend = root.querySelector("#legend");
   const announcement = root.querySelector("#state-announcement");
 
   const people = [];
   const peopleBatches = [];
   let targetCache = new Map();
-  let markerWidths = [];
   const POPULATION_MOTION = Object.freeze({ duration: 1.2, stagger: 0.2, batchSize: 20 });
   const cardAnimations = [];
   const stateTriggers = [];
@@ -252,6 +249,10 @@
     return points;
   }
 
+  function navigationHeight() {
+    return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nav-height'));
+  }
+
   function calculateLayout() {
     const width = stage.clientWidth;
     const height = stage.clientHeight;
@@ -335,8 +336,6 @@
   function setStaticLayout() {
     layout = calculateLayout();
     population.style.setProperty("--child-scale", layout.artworkScale);
-    normalization.style.top = `${Math.max(layout.height * 0.06, layout.labelTops[0] - normalization.offsetHeight - clamp(layout.height * 0.06, 24, 50))}px`;
-    markerWidths = markers.map(marker => marker.offsetWidth);
     targetCache = new Map();
     people.forEach((person) => {
       person.style.width = `${layout.personWidth}px`;
@@ -392,7 +391,6 @@
     stage.dataset.metric = coverage ? "coverage" : "source";
     legend.querySelector(".legend-title").textContent = t(coverage ? "Vaccinated: at least one dose" : "Hospital-related source");
     legend.querySelector(".legend-explanation").textContent = t(coverage ? "Unpatterned: no doses" : "Unpatterned: community source");
-    normalization.textContent = t(state.comparison === "older" ? "Each group = 100% · Over 18 months" : "Each group = 100%");
     labels.forEach((label, groupIndex) => {
       label.querySelector("h3").textContent = t(comparison.labels[groupIndex]);
       label.querySelector(".group-definition").textContent = t(comparison.definitions[groupIndex]);
@@ -431,20 +429,12 @@
         autoAlpha: proportion ? Math.max(0.48, state.groups[groupIndex]) : 0
       });
     });
-    markers.forEach((marker, groupIndex) => {
-      const proportion = state.source[groupIndex];
-      gsap.set(marker, {
-        x: layout.groupRects[groupIndex].width * proportion - markerWidths[groupIndex] * 0.5,
-        autoAlpha: proportion ? Math.max(0.48, state.groups[groupIndex]) : 0
-      });
-    });
     labels.forEach((label, groupIndex) => {
       gsap.set(label, { autoAlpha: state.fields ? Math.max(0.32, state.groups[groupIndex]) : 0 });
     });
     values.forEach((value, groupIndex) => {
       gsap.set(value, { autoAlpha: state.values[groupIndex], y: state.values[groupIndex] ? 0 : 8 });
     });
-    gsap.set(normalization, { autoAlpha: state.normalization, y: state.normalization ? 0 : -8 });
     gsap.set(legend, { autoAlpha: state.legend, y: state.legend ? 0 : 8 });
     setStateMetadata(index, pinTrigger?.progress || 0, false);
     stage.dataset.settled = "true";
@@ -496,14 +486,6 @@
       }, position + duration * 0.05);
     });
 
-    markers.forEach((marker, groupIndex) => {
-      const proportion = state.source[groupIndex];
-      timeline.to(marker, {
-        x: layout.groupRects[groupIndex].width * proportion - markerWidths[groupIndex] * 0.5,
-        autoAlpha: proportion ? Math.max(0.48, state.groups[groupIndex]) : 0,
-        duration: duration * 0.82
-      }, position + duration * 0.12);
-    });
 
     values.forEach((value, groupIndex) => {
       timeline.to(value, {
@@ -513,11 +495,6 @@
       }, position + duration * 0.3);
     });
 
-    timeline.to(normalization, {
-      autoAlpha: state.normalization,
-      y: state.normalization ? 0 : -8,
-      duration: duration * 0.55
-    }, position);
     timeline.to(legend, {
       autoAlpha: state.legend,
       y: state.legend ? 0 : 8,
@@ -570,9 +547,16 @@
       // Full-bleed bands stay opaque. Their vertical edge extensions blend into
       // the scene; fading the whole panel would expose the chart through its text.
       if (card.classList.contains("story-band")) {
+        const travel = reducedMotion ? 0 : 30;
         animation.fromTo(card,
-          { y: reducedMotion ? 0 : 30, autoAlpha: 1 },
-          { y: reducedMotion ? 0 : -30, autoAlpha: 1, duration: 1, ease: "none" });
+          { y: travel, autoAlpha: 1 },
+          { y: -travel, autoAlpha: 1, duration: 1, ease: "none" });
+        if (card.classList.contains("opening-transition")) {
+          // Half the heading's travel keeps the illustration between both texts.
+          animation.fromTo(root.querySelector(".story-guide"),
+            { "--guide-drift": `${travel / 2}px` },
+            { "--guide-drift": `${-travel / 2}px`, duration: 1, ease: "none" }, 0);
+        }
         cardAnimations.push(animation);
         return;
       }
@@ -622,7 +606,7 @@
       // Geometry is sampled during setup/refresh, never on animation frames.
       [annual, diagnosis].forEach((chart, index) => {
         const card = passages[index].querySelector('[data-story-card]');
-        const chartBottom = chart.getBoundingClientRect().bottom - stage.getBoundingClientRect().top + 34 + 12;
+        const chartBottom = chart.getBoundingClientRect().bottom - stage.getBoundingClientRect().top + navigationHeight() + 12;
         const clip = gsap.fromTo(card, { clipPath: 'inset(0% 0% 0% 0%)' }, {
           clipPath: 'inset(100% 0% 0% 0%)', ease: 'none',
           scrollTrigger: { id: `late-foreground-clip-${index}`, trigger: card,
@@ -672,7 +656,7 @@
       trigger: analysis,
       pin: stageShell,
       pinSpacing: false,
-      start: () => document.documentElement.classList.contains('has-story-progress') ? 'top top+=34' : 'top top',
+      start: () => document.documentElement.classList.contains('has-story-progress') ? 'top top+=' + navigationHeight() : 'top top',
       end: "bottom bottom",
       anticipatePin: 1
     });
@@ -790,18 +774,34 @@
       const records = gsap.timeline({ scrollTrigger: {
         id: 'records-sequence', trigger: '.intro-scene-1', start: 'top 65%', end: 'bottom 50%', scrub: true
       }});
-      records.fromTo('.records-visual img', { opacity: 0.5, y: 16 }, { opacity: 1, y: 0, duration: 0.4 })
-        .fromTo('.records-visual span', { opacity: 0.3, x: -12 }, { opacity: 1, x: 0, stagger: 0.25, duration: 0.35 });
+      records.fromTo('.records-visual img', { opacity: 0.5, y: 16 }, { opacity: 1, y: 0, duration: 0.4 });
+      records.to({}, { duration: 0.85 }); // Retain the original image reveal timing.
       // Existing methods and study-question emphasis provide short visual bridges.
       for (const [scene, selector] of [
         ['.intro-scene-2', '.technical-term'],
-        ['.intro-scene-3', '.accent-vaccinated, .accent-unvaccinated, .technical-term']
+        ['.intro-scene-3', '.accent-neutral, .technical-term']
       ]) {
         gsap.fromTo(root.querySelector(scene).querySelectorAll(selector),
           { backgroundSize: '0% 100%' }, { backgroundSize: '100% 100%', stagger: 0.3, ease: 'none',
             scrollTrigger: { trigger: scene, start: 'top 65%', end: 'bottom 65%', scrub: true } });
       }
     });
+  }
+
+  function alignStoryGuide() {
+    const guide = root.querySelector(".story-guide");
+    const step = guide.closest(".story-step");
+    const paper = root.querySelector(".intro-scene-3 .intro-copy");
+    const card = root.querySelector(".opening-transition");
+    const heading = card.querySelector("h2");
+    // Measure the actual text boundaries after layout changes, independent of
+    // the current scrub position. The card timeline handles movement on scroll.
+    const guideBounds = guide.getBoundingClientRect();
+    const guideTranslation = new DOMMatrixReadOnly(getComputedStyle(guide).transform).m42;
+    const guideCenter = (guideBounds.top + guideBounds.bottom) / 2 - guideTranslation;
+    const headingTop = heading.getBoundingClientRect().top - gsap.getProperty(card, "y");
+    const textCenter = (paper.getBoundingClientRect().bottom + headingTop) / 2;
+    step.style.setProperty("--guide-offset", `${textCenter - guideCenter}px`);
   }
   function firstRailStepForState(index) {
     const stateKey = STATE_ORDER[clamp(index, 0, STATE_ORDER.length - 1)];
@@ -1001,6 +1001,7 @@
 
     setupScroll();
     setupIntroAnimations();
+    ScrollTrigger.addEventListener("refresh", alignStoryGuide);
 
     window.addEventListener('resize', () => scheduleViewportRefresh(), { passive: true });
     window.addEventListener('orientationchange', () => scheduleViewportRefresh(true), { passive: true });
