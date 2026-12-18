@@ -1152,21 +1152,6 @@ summary {
 .story-step { min-height: 140svh; }
 .story-step-release { min-height: 100svh; }
 
-/* Foreground placement follows the analytical focus, not a fixed rail. */
-@media (min-width: 761px) {
-  .story-step[data-visual-state="VACCINATED_FOCUS"] {
-    justify-content: flex-end;
-  }
-  .story-step[data-visual-state="UNVACCINATED_FOCUS"] {
-    justify-content: flex-start;
-  }
-  .story-step[data-visual-state="VACCINATED_FOCUS"] .analysis-callout,
-  .story-step[data-visual-state="UNVACCINATED_FOCUS"] .analysis-callout {
-    width: min(36vw, 28rem);
-    margin-inline: 0;
-  }
-}
-
 /* A solid reading surface; only the extensions beyond it fade away. */
 .story-card-intro,
 .summary-card,
@@ -1439,12 +1424,6 @@ body { font-family: var(--font-reading); -webkit-font-smoothing: antialiased; }
 .simple-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--ink-muted); margin-top: 10px; }
 .story-card .chart-source { color: var(--ink-muted); font-size: 12px; line-height: 1.6; margin-top: 20px; }
 .paper-link { display: inline-block; margin-top: 24px; color: var(--ink); font-size: 14px; text-decoration-thickness: 1px; text-underline-offset: 5px; }
-@media (min-width: 761px) {
-  .story-step[data-visual-state="NO_CHRONIC_FOCUS"] { justify-content: flex-end; }
-  .story-step[data-visual-state="CHRONIC_FOCUS"] { justify-content: flex-start; }
-  .story-step[data-visual-state="NO_CHRONIC_FOCUS"] .analysis-callout,
-  .story-step[data-visual-state="CHRONIC_FOCUS"] .analysis-callout { width: min(36vw, 28rem); margin-inline: 0; }
-}
 @media (max-width: 760px) {
   .article-hero { padding: 24px; }
   .hero-logos { width: 140px; }
@@ -1545,11 +1524,40 @@ body { font-family: var(--font-reading); -webkit-font-smoothing: antialiased; }
 }
 .scene-stage[data-metric="coverage"] .source-boundary { background: var(--vaccinated); }
 .scene-stage[data-metric="coverage"] .percentage { color: var(--vaccinated); }
+/* Center each focus callout over the de-emphasized half of the comparison. */
 @media (min-width: 761px) {
-  .story-step[data-visual-state="COVERAGE_NO_CHRONIC"] { justify-content: flex-end; }
-  .story-step[data-visual-state="COVERAGE_CHRONIC"] { justify-content: flex-start; }
-  .story-step[data-visual-state="COVERAGE_NO_CHRONIC"] .analysis-callout,
-  .story-step[data-visual-state="COVERAGE_CHRONIC"] .analysis-callout { width: min(36vw, 28rem); margin-inline: 0; }
+  .story-step:is(
+    [data-visual-state="VACCINATED_FOCUS"], [data-visual-state="UNVACCINATED_FOCUS"],
+    [data-visual-state="NO_CHRONIC_FOCUS"], [data-visual-state="CHRONIC_FOCUS"],
+    [data-visual-state="COVERAGE_NO_CHRONIC"], [data-visual-state="COVERAGE_CHRONIC"]
+  ) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: 0;
+  }
+  .story-step:is(
+    [data-visual-state="VACCINATED_FOCUS"], [data-visual-state="UNVACCINATED_FOCUS"],
+    [data-visual-state="NO_CHRONIC_FOCUS"], [data-visual-state="CHRONIC_FOCUS"],
+    [data-visual-state="COVERAGE_NO_CHRONIC"], [data-visual-state="COVERAGE_CHRONIC"]
+  ) .analysis-callout {
+    width: min(36vw, 28rem);
+    margin-inline: 0;
+    justify-self: center;
+  }
+  .story-step:is(
+    [data-visual-state="VACCINATED_FOCUS"],
+    [data-visual-state="NO_CHRONIC_FOCUS"],
+    [data-visual-state="COVERAGE_NO_CHRONIC"]
+  ) .analysis-callout {
+    grid-column: 2;
+  }
+  .story-step:is(
+    [data-visual-state="UNVACCINATED_FOCUS"],
+    [data-visual-state="CHRONIC_FOCUS"],
+    [data-visual-state="COVERAGE_CHRONIC"]
+  ) .analysis-callout {
+    grid-column: 1;
+  }
 }
 
 .finding-quiz .quiz-option[aria-pressed="true"][data-correct="true"] {
