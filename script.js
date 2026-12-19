@@ -160,6 +160,14 @@
 
   const people = [];
   const peopleBatches = [];
+  const childSprites = new Map();
+  const sizedSprites = new Map();
+  const populationCanvas = document.createElement("canvas");
+  const populationContext = populationCanvas.getContext("2d");
+  const SPRITE_WIDTH = 96;
+  const DETAIL_STEPS = 8;
+  const populationDetail = { softness: 0 };
+  let populationFrame = 0;
   let targetCache = new Map();
   const POPULATION_MOTION = Object.freeze({ duration: 1.2, stagger: 0.2, batchSize: 20 });
   const cardAnimations = [];
@@ -189,27 +197,103 @@
   }
 
   function createPeople() {
+    if (!populationContext) return;
+    populationCanvas.setAttribute("aria-hidden", "true");
+    population.append(populationCanvas);
+    // Rasterize each original illustration once. All 480 children share these
+    // twelve small transparent bitmaps, including while the group is moving.
+    CHILD_ASSETS.forEach(asset => {
+      const image = new Image();
+      image.onload = () => {
+        const sprite = document.createElement("canvas");
+        sprite.width = SPRITE_WIDTH;
+        sprite.height = SPRITE_WIDTH * 1.5;
+        const context = sprite.getContext("2d");
+        context.drawImage(image, 0, 0, sprite.width, sprite.height);
+        childSprites.set(asset, sprite);
+        sizeChildSprite(asset);
+        requestPopulationRender();
+      };
+      image.src = `assets/people/${asset}`;
+    });
     for (let index = 0; index < FIGURE_COUNT; index += 1) {
-      const person = document.createElement("div");
-      const artwork = document.createElement("div");
-      const image = document.createElement("img");
-      person.className = "person";
-      artwork.className = "person-art";
-      person.dataset.index = String(index);
-      person.dataset.group = index < GROUP_SIZE ? "vaccinated" : "unvaccinated";
       // Assign once per visual person; scroll and layout refreshes reuse this image.
-      person.dataset.childAsset = CHILD_ASSETS[Math.floor(Math.random() * CHILD_ASSETS.length)];
-      image.src = `assets/people/${person.dataset.childAsset}`;
-      image.alt = "";
-      image.decoding = "async";
-      artwork.append(image);
-      person.append(artwork);
-      population.append(person);
-      people.push(person);
+      people.push({
+        asset: CHILD_ASSETS[Math.floor(Math.random() * CHILD_ASSETS.length)],
+        x: 0, y: 0, opacity: 1,
+        reveal: { x: 0, y: 0, opacity: 1 },
+        artwork: null
+      });
     }
     for (let start = 0; start < people.length; start += POPULATION_MOTION.batchSize) {
       peopleBatches.push({ start, elements: people.slice(start, start + POPULATION_MOTION.batchSize) });
     }
+  }
+
+  function sizeChildSprite(asset) {
+    const source = childSprites.get(asset);
+    const artwork = people.find(person => person.asset === asset)?.artwork;
+    if (!layout || !source || !artwork) return;
+    const sprite = document.createElement("canvas");
+    sprite.width = Math.max(1, Math.round(artwork.width * populationCanvas.width / layout.width));
+    sprite.height = Math.max(1, Math.round(artwork.height * populationCanvas.height / layout.height));
+    const context = sprite.getContext("2d");
+    context.imageSmoothingQuality = "high";
+    context.drawImage(source, 0, 0, sprite.width, sprite.height);
+    // Prepare a gently softened version at the same display size, then cache
+    // intermediate levels. Drawing a child still costs one unscaled image.
+    const small = document.createElement("canvas");
+    small.width = Math.max(1, Math.round(sprite.width * 0.75));
+    small.height = Math.max(1, Math.round(sprite.height * 0.75));
+    const smallContext = small.getContext("2d");
+    smallContext.imageSmoothingQuality = "high";
+    smallContext.drawImage(sprite, 0, 0, small.width, small.height);
+    const soft = document.createElement("canvas");
+    soft.width = sprite.width;
+    soft.height = sprite.height;
+    soft.getContext("2d").drawImage(small, 0, 0, soft.width, soft.height);
+    const levels = [sprite];
+    for (let level = 1; level < DETAIL_STEPS; level += 1) {
+      const blend = document.createElement("canvas");
+      blend.width = sprite.width;
+      blend.height = sprite.height;
+      const blendContext = blend.getContext("2d");
+      const amount = level / DETAIL_STEPS;
+      blendContext.globalAlpha = 1 - amount;
+      blendContext.drawImage(sprite, 0, 0);
+      // Interpolate premultiplied alpha so transparent edges do not flash.
+      blendContext.globalCompositeOperation = "lighter";
+      blendContext.globalAlpha = amount;
+      blendContext.drawImage(soft, 0, 0);
+      levels.push(blend);
+    }
+    levels.push(soft);
+    sizedSprites.set(asset, levels);
+  }
+
+  function renderPopulation() {
+    populationFrame = 0;
+    if (!layout || !populationContext) return;
+    const context = populationContext;
+    const ratioX = populationCanvas.width / layout.width;
+    const ratioY = populationCanvas.height / layout.height;
+    const detailLevel = Math.round(clamp(populationDetail.softness, 0, 1) * DETAIL_STEPS);
+    context.clearRect(0, 0, populationCanvas.width, populationCanvas.height);
+    for (const person of people) {
+      const sprite = sizedSprites.get(person.asset)?.[detailLevel];
+      const alpha = person.opacity * person.reveal.opacity;
+      if (!sprite || !person.artwork || alpha <= 0) continue;
+      const { x, y } = person.artwork;
+      context.globalAlpha = alpha;
+      context.drawImage(sprite,
+        Math.round((person.x + person.reveal.x + x) * ratioX),
+        Math.round((person.y + person.reveal.y + y) * ratioY));
+    }
+    context.globalAlpha = 1;
+  }
+
+  function requestPopulationRender() {
+    if (!populationFrame) populationFrame = requestAnimationFrame(renderPopulation);
   }
 
   function crowdOffset(index, salt) {
@@ -335,26 +419,28 @@
 
   function setStaticLayout() {
     layout = calculateLayout();
-    population.style.setProperty("--child-scale", layout.artworkScale);
+    populationDetail.softness = 0;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    populationCanvas.width = Math.round(layout.width * ratio);
+    populationCanvas.height = Math.round(layout.height * ratio);
     targetCache = new Map();
     people.forEach((person) => {
-      person.style.width = `${layout.personWidth}px`;
-      person.style.height = `${layout.personHeight}px`;
-      if (layout.mobile) {
-        person.style.removeProperty("--child-transform");
-        person.style.removeProperty("--child-origin");
-      } else {
-        const bounds = CHILD_BOUNDS[person.dataset.childAsset];
+      let scale = layout.artworkScale;
+      let x = layout.personWidth * (1 - scale) / 2;
+      let y = layout.personHeight * (1 - scale) / 2;
+      if (!layout.mobile) {
+        const bounds = CHILD_BOUNDS[person.asset];
         const unit = layout.personWidth / 640;
-        const scale = Math.min(layout.artworkScale,
+        scale = Math.min(layout.artworkScale,
           layout.desktopSpacing.maxWidth / (bounds.width * unit),
           layout.desktopSpacing.maxHeight / (bounds.height * unit));
-        const x = layout.personWidth / 2 - (bounds.x + bounds.width / 2) * unit * scale;
-        const y = layout.personHeight - (bounds.y + bounds.height) * unit * scale;
-        person.style.setProperty("--child-origin", "0 0");
-        person.style.setProperty("--child-transform", `translate(${x}px, ${y}px) scale(${scale})`);
+        x = layout.personWidth / 2 - (bounds.x + bounds.width / 2) * unit * scale;
+        y = layout.personHeight - (bounds.y + bounds.height) * unit * scale;
       }
+      person.artwork = { x, y, width: layout.personWidth * scale, height: layout.personHeight * scale };
     });
+    sizedSprites.clear();
+    CHILD_ASSETS.forEach(sizeChildSprite);
 
     fields.forEach((field, index) => {
       const rect = layout.groupRects[index];
@@ -411,9 +497,10 @@
     const targets = stateTargets(state);
 
     people.forEach((person, personIndex) => {
-      const target = targets[personIndex];
-      gsap.set(person, { x: target.x, y: target.y, opacity: target.opacity, scale: 1 });
+      Object.assign(person, targets[personIndex]);
     });
+    populationDetail.softness = 0;
+    requestPopulationRender();
     fields.forEach((field, groupIndex) => {
       gsap.set(field, { autoAlpha: state.fields ? state.groups[groupIndex] : 0 });
     });
@@ -443,14 +530,35 @@
   function addVisualTween(timeline, stateKey, position, duration) {
     const state = STORY_STATES[stateKey];
     const targets = stateTargets(state);
-    // One tween per small batch rather than a stagger-created tween per child.
+    // Ease into the softer artwork, then recover detail before the last
+    // child settles. Interrupted transitions start at the current softness.
+    timeline.to(populationDetail, {
+      softness: 1, duration: 0.24, ease: "sine.inOut"
+    }, position);
+    timeline.to(populationDetail, {
+      softness: 0, duration: 0.42, ease: "sine.inOut"
+    }, position + duration + POPULATION_MOTION.stagger - 0.42);
+    // Interpolate each batch with one GSAP progress value. No per-child DOM
+    // property writes or individual GSAP property tweens are needed.
     peopleBatches.forEach((batch, index) => {
-      timeline.to(batch.elements, {
-        x: i => targets[batch.start + i].x,
-        y: i => targets[batch.start + i].y,
-        opacity: i => targets[batch.start + i].opacity,
+      const starts = batch.elements.map(person => ({
+        x: person.x, y: person.y, opacity: person.opacity
+      }));
+      const progress = { value: 0 };
+      timeline.to(progress, {
+        value: 1,
         duration,
-        ease: 'power1.inOut'
+        ease: 'power1.inOut',
+        onUpdate: () => {
+          const amount = progress.value;
+          batch.elements.forEach((person, i) => {
+            const start = starts[i];
+            const target = targets[batch.start + i];
+            person.x = start.x + (target.x - start.x) * amount;
+            person.y = start.y + (target.y - start.y) * amount;
+            person.opacity = start.opacity + (target.opacity - start.opacity) * amount;
+          });
+        }
       }, position + index / (peopleBatches.length - 1) * POPULATION_MOTION.stagger);
     });
 
@@ -516,7 +624,12 @@
       masterTimeline = gsap.timeline({
         paused: true,
         defaults: { ease: "power1.inOut", overwrite: "auto" },
-        onComplete: () => { stage.dataset.settled = "true"; }
+        onUpdate: requestPopulationRender,
+        onComplete: () => {
+          populationDetail.softness = 0;
+          requestPopulationRender();
+          stage.dataset.settled = "true";
+        }
       });
     }
     addVisualTween(masterTimeline, STATE_ORDER[index], 0, POPULATION_MOTION.duration);
@@ -750,13 +863,13 @@
     crowdReveal?.kill();
     const firstCard = storySteps[0].querySelector('[data-story-card]');
     // Reveal is scoped to analysis and reverses when returning to the introduction.
-    crowdReveal = gsap.timeline({ scrollTrigger: {
+    crowdReveal = gsap.timeline({ onUpdate: requestPopulationRender, scrollTrigger: {
       id: 'crowd-reveal', trigger: firstCard, start: 'bottom 90%', end: 'bottom top', scrub: reducedMotion ? true : 0.45
     }});
     gsap.set(population, { autoAlpha: 0 });
     crowdReveal.fromTo(population, { autoAlpha: 0 }, { autoAlpha: 1, duration: 1, ease: 'none' });
     peopleBatches.forEach((batch, batchIndex) => {
-      crowdReveal.fromTo(batch.elements.map(person => person.firstElementChild), {
+      crowdReveal.fromTo(batch.elements.map(person => person.reveal), {
         x: i => reducedMotion ? 0 : ((i + batch.start) % 2 ? 1 : -1) * layout.width * (0.12 + ((i + batch.start) % 7) / 30),
         y: i => reducedMotion ? 0 : ((i + batch.start) % 3 ? 1 : -1) * layout.height * (0.1 + ((i + batch.start) % 11) / 35),
         opacity: 0
@@ -981,7 +1094,7 @@
   function initialize() {
     createPeople();
 
-    if (!window.gsap || !window.ScrollTrigger) {
+    if (!window.gsap || !window.ScrollTrigger || !populationContext) {
       document.documentElement.classList.remove("chart-motion");
       stage.dataset.ready = "fallback";
       storyRail.classList.add("story-rail-fallback");
@@ -1049,6 +1162,8 @@
         settled: stage.dataset.settled === "true",
         buttonMode: false,
         pin: pinTrigger,
+        populationCount: people.length,
+        populationAssets: people.map(person => person.asset),
         initialized
       })
     });

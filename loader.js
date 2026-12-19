@@ -34,7 +34,7 @@
     window.removeEventListener('keydown', preventKeys);
     window.removeEventListener('story:intro-finished', cleanup);
     motion.removeEventListener('change', finish);
-    ['--intro-white', '--intro-character', '--intro-title', '--intro-logos', '--intro-foot', '--intro-nav', '--intro-meter'].forEach(property => html.style.removeProperty(property));
+    ['--intro-white', '--intro-character', '--intro-title', '--intro-foot', '--intro-nav', '--intro-meter'].forEach(property => html.style.removeProperty(property));
   }
   // Read layout only on setup/resize; animation frames interpolate cached radii.
   function measureReveal() {
@@ -103,8 +103,6 @@
         .to(reveal, { progress: 1, duration: 0.85, ease: 'power3.inOut', onUpdate: renderReveal }, 'white-expand')
         .addLabel('hero-content', 4.47)
         .to(html, { '--intro-title': 1, duration: 0.65, ease: 'power3.out' }, 'hero-content')
-        .addLabel('hero-logos', 4.64)
-        .to(html, { '--intro-logos': 1, duration: 0.55, ease: 'power2.out' }, 'hero-logos')
         .addLabel('hero-footer', 4.85)
         .to(html, { '--intro-foot': 1, duration: 0.5, ease: 'power2.out' }, 'hero-footer')
         .addLabel('story-progress', 5.04)

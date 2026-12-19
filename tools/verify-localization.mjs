@@ -13,7 +13,7 @@ for (const [width, height, reducedMotion] of [[1440, 900, 'no-preference'], [390
   await page.waitForFunction(() => window.__MEASLES_STORY__?.getState().initialized && window.MeaslesI18n);
   await page.waitForTimeout(500);
   await page.evaluate(() => {
-    window.originalPeople = [...document.querySelectorAll('.person')];
+    window.originalPeople = window.__MEASLES_STORY__.getState().populationAssets;
     window.originalOptions = [...document.querySelectorAll('.quiz-option')];
     window.originalTriggers = ScrollTrigger.getAll();
   });
@@ -72,7 +72,9 @@ for (const [width, height, reducedMotion] of [[1440, 900, 'no-preference'], [390
     assert.equal(await overflow(), false);
   }
   await page.screenshot({ path: `verification/vi-compare-${width}-${reducedMotion}.png` });
-  assert.equal(await page.evaluate(() => originalPeople.every((node, i) => node === document.querySelectorAll('.person')[i])), true);
+  assert.equal(await page.evaluate(() => window.__MEASLES_STORY__.getState().populationCount), 480);
+  assert.deepEqual(await page.evaluate(() => window.__MEASLES_STORY__.getState().populationAssets),
+    await page.evaluate(() => originalPeople));
   assert.equal(await page.evaluate(() => originalOptions.every(node => node.isConnected)), true);
   assert.deepEqual(errors, []);
   results.push({ width, height, reducedMotion, missing, errors, quizzesPreserved: true, nodesPreserved: true, reversible: true });

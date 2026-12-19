@@ -18,7 +18,7 @@ window.MEASLES_VI = Object.freeze({
   "Collab Lab": "Collab Lab",
   "Measles,": "Bệnh sởi,",
   "in focus.": "nhìn gần.",
-  "A visual summary of hospital-based research": "Tóm tắt trực quan một nghiên cứu tại bệnh viện",
+  "A visual summary of hospital-based research by Collab Lab Team": "Tóm tắt trực quan một nghiên cứu tại bệnh viện do nhóm Collab Lab thực hiện",
   "Read the story": "Đọc câu chuyện",
   "0 years": "0 tuổi",
   "15 years": "15 tuổi",
